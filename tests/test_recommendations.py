@@ -115,6 +115,23 @@ class RecommendationsTest(unittest.TestCase):
         self.assertEqual(self.api.calls, [(A, True)])
         self.assertEqual([row[1]["video_id"] for row in rows], [B])
 
+    def test_current_song_uploads_are_excluded_and_older_searches_rank(self):
+        path = self.path / "feedback.csv"
+        listener = Listener(path)
+        for n in range(10):
+            listener.searched(f"Query {n}")
+        listener.searched("acoustic")
+        listener.searched("latest")
+        listener = Listener(path)
+        self.assertEqual(len(listener.search_history()), 10)
+        self.assertEqual(listener.search_history()[:2], ["latest", "acoustic"])
+        source = resolve_seed(None, A, "My Song", "Singer")
+        duplicate = track_info(video(B, "Singer - My Song (Official Music Video)", "SingerVEVO"))
+        acoustic = track_info(video(C, "Acoustic", "Artist"))
+        other = track_info(video(D, "Other", "Artist"))
+        rows = personalized(source, [duplicate, other, acoustic], listener)
+        self.assertEqual([row[1]["video_id"] for row in rows], [C, D])
+
     def test_recent_plays_and_search_are_restored_and_used(self):
         path = self.path / "feedback.csv"
         listener = Listener(path)

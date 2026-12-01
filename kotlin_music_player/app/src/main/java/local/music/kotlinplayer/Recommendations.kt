@@ -73,6 +73,11 @@ internal class Recommendations(private val preferences: SharedPreferences? = nul
     var searchQuery = preferences?.getString("last_search", "").orEmpty()
         private set
 
+    private var searches = runCatching {
+        val stored = JSONArray(preferences?.getString("search_history", "[]") ?: "[]")
+        (0 until stored.length()).map(stored::getString).take(10)
+    }.getOrDefault(emptyList()).ifEmpty { listOf(searchQuery).filter(String::isNotBlank) }
+
     var chosenSong: Song? = runCatching {
         val saved = JSONArray(preferences?.getString("last_chosen", "[]") ?: "[]")
         val id = saved.getString(0)
@@ -93,9 +98,11 @@ internal class Recommendations(private val preferences: SharedPreferences? = nul
 
     fun searched(query: String): Boolean {
         val next = query.trim().take(240)
-        if (next == searchQuery) return false
+        if (next.isBlank() || next == searchQuery) return false
         searchQuery = next
-        preferences?.edit()?.putString("last_search", next)?.apply()
+        searches = (listOf(next) + searches.filterNot { it.equals(next, ignoreCase = true) }).take(10)
+        preferences?.edit()?.putString("last_search", next)
+            ?.putString("search_history", JSONArray(searches).toString())?.apply()
         return true
     }
 
@@ -117,7 +124,7 @@ internal class Recommendations(private val preferences: SharedPreferences? = nul
         }
     }
 
-    private fun searchAffinity(song: Song): Double {
+    private fun searchAffinity(song: Song, searchQuery: String): Double {
         val word = Regex("""[\p{L}\p{N}]+""")
         val queryWords = word.findAll(searchQuery.lowercase(Locale.ROOT)).map { it.value }.toSet()
         if (queryWords.isEmpty()) return 0.0
@@ -154,6 +161,16 @@ internal class Recommendations(private val preferences: SharedPreferences? = nul
     }
     private val transitions = mutableMapOf<String, LinkedHashMap<String, Pair<Song, Double>>>()
     private val artistWeights = mutableMapOf<String, Double>()
+    private fun titleKey(song: Song): String {
+        var title = song.title.lowercase(Locale.ROOT)
+            .replace(Regex("""[\[(]\s*(?:official (?:music )?(?:video|audio)|lyric video|lyrics|audio|hd)\s*[\])]"""), "")
+            .replace(Regex("""\s*(?:[|–—-]\s*)?(?:official (?:music )?(?:video|audio)|lyric video|lyrics)$"""), "")
+            .trim()
+        if (title.contains(" - ") && title.substringBefore(" - ").filter(Char::isLetterOrDigit) == song.artistKey()) {
+            title = title.substringAfter(" - ")
+        }
+        return title.filter(Char::isLetterOrDigit)
+    }
     private fun identity(song: Song) = song.title.trim().lowercase(Locale.ROOT) to song.artist.trim().lowercase(Locale.ROOT)
     private fun eligible(song: Song) = song.videoId != null && song.duration > 0 &&
         (studio.containsMatchIn(song.title) || song.artist.endsWith(" - Topic", ignoreCase = true) ||
@@ -179,6 +196,7 @@ internal class Recommendations(private val preferences: SharedPreferences? = nul
         val priorChoices = transitions[seed.videoId].orEmpty()
         val language = focusLanguage(anchor)
         val seedProfile = anchor.profile()
+        val currentTitle = titleKey(seed)
         val pool = linkedMapOf<String, Pair<Song, Double>>()
         for (song in candidates) {
             val id = song.videoId ?: continue
@@ -190,10 +208,13 @@ internal class Recommendations(private val preferences: SharedPreferences? = nul
             if (choice.second > 0 && eligible(choice.first) && matchesLanguage(language, choice.first)) pool.putIfAbsent(id, choice.first to 0.0)
         }
         return pool.filterKeys { it != seed.videoId && it !in recent }.values
+            .filter { (song, _) -> currentTitle.isEmpty() || titleKey(song) != currentTitle }
             .sortedByDescending { (song, prior) ->
                 prior + 0.12 * tanh(artistWeights[identity(song).second] ?: 0.0) +
                     0.85 * tanh(priorChoices[song.videoId]?.second ?: 0.0) +
-                    0.45 * neighborPreference(song, seedProfile) + 3 * searchAffinity(song) +
+                    0.45 * neighborPreference(song, seedProfile) + 3 * searchAffinity(song, searchQuery) +
+                    (searches.drop(1).mapIndexed { i, query -> searchAffinity(song, query) / (1 + (i + 1) / 4.0) }
+                        .maxOrNull() ?: 0.0) +
                     (if (anchor.artistKey().isNotEmpty() && anchor.artistKey() == song.artistKey()) 0.25 else 0.0) +
                     (if (language != null && song.languageHint() == language) 0.40 else 0.0)
             }.map { it.first }.filter { identity(it) != identity(seed) }

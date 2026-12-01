@@ -128,6 +128,16 @@ def track_info(row):
             "studio_filter_version": 1, "video_type": kind, "url": f"https://www.youtube.com/watch?v={video_id}"}
 
 
+def song_title_key(track):
+    title = track["title"].casefold()
+    title = re.sub(r"[\[(]\s*(?:official (?:music )?(?:video|audio)|lyric video|lyrics|audio|hd)\s*[\])]", "", title)
+    title = re.sub(r"\s*(?:[|–—-]\s*)?(?:official (?:music )?(?:video|audio)|lyric video|lyrics)$", "", title).strip()
+    artist, separator, name = title.partition(" - ")
+    if separator and "".join(c for c in artist if c.isalnum()) in artist_keys(track):
+        title = name
+    return "".join(c for c in title if c.isalnum())
+
+
 def identity(track):
     return (track["title"].strip().casefold(),
             tuple(sorted(a.strip().casefold() for a in track["artists"])))
@@ -262,8 +272,16 @@ class Listener:
             pass
 
     def searched(self, query):
-        self.context["search"] = query.strip()[:240]
+        query = query.strip()[:240]
+        if not query:
+            return
+        history = [old for old in self.search_history() if old.casefold() != query.casefold()]
+        self.context["searches"] = ([query] + history)[:10]
+        self.context["search"] = query
         self.save_context()
+
+    def search_history(self):
+        return self.context.get("searches", [self.context.get("search", "")])
 
     def played(self, track, chosen=False):
         self.context["last_played"] = track
@@ -355,11 +373,13 @@ def personalized(seed, queue, listener, excluded=(), remembered=()):
             pool.setdefault(key, (song, None))
     seen = set(excluded) | set(listener.context.get("recent", [])) | {seed["video_id"]}
     songs = {identity(seed)}
+    current_title = song_title_key(seed)
     ranked = []
     anchor, focus_query, seed_language = recommendation_focus(seed, listener)
     seed_profile = track_profile(anchor)
     for song, i in pool.values():
-        if (song["video_id"] in seen or not studio_candidate(song["title"], song.get("video_type"))
+        if (song["video_id"] in seen or (current_title and song_title_key(song) == current_title)
+                or not studio_candidate(song["title"], song.get("video_type"))
                 or not language_compatible(seed_language, song)):
             continue
         x = features(seed, song, i)
@@ -371,6 +391,9 @@ def personalized(seed, queue, listener, excluded=(), remembered=()):
         score = (prior + 0.12 * math.tanh(broad) + 0.85 * math.tanh(net)
                  + 0.45 * similarity + (0.40 if known_language else 0)
                  + 3 * search_affinity(focus_query, song)
+                 + max((search_affinity(query, song) / (1 + i / 4)
+                        for i, query in enumerate(listener.search_history())
+                        if query != focus_query), default=0)
                  + 0.25 * bool(artist_keys(anchor) & artist_keys(song)))
         score = 1 / (1 + math.exp(-score))
         ranked.append((score, song, x))

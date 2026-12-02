@@ -204,6 +204,15 @@ class RecommendationPlaybackTest {
         } finally { controller.destroy() }
     }
 
+    @Test fun excludesReuploadsOfThePlayingSongFromSuggestions() {
+        val seed = song("AAAAAAAAAAA", "My Song", "Singer")
+        val reupload = song("BBBBBBBBBBB", "Singer — My Song (Official Lyric Video)", "Other channel")
+        val next = song("CCCCCCCCCCC", "Another Song (Official Video)", "Singer")
+        val recommender = Recommendations()
+        assertTrue(recommender.isSameSong(seed, reupload))
+        assertEquals(listOf(next), recommender.rank(seed, listOf(seed, reupload, next)))
+    }
+
     private fun await(condition: () -> Boolean) {
         val simulation = shadowOf(Looper.getMainLooper())
         val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(4)

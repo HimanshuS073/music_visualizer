@@ -285,7 +285,17 @@ end
 local function receive(reply)
     local kind = pending[reply.id]
     if kind ~= "recommend" or not reply.ok or reply.done then pending[reply.id] = nil end
-    if kind == "recommend" then
+    if kind == "check_updates" then
+        if reply.ok and reply.available then
+            local choice = love.window.showMessageBox("Music Room update",
+                "Version " .. reply.version .. " is available. Download and install it?",
+                {"Update", "Later"}, "info")
+            if choice == 1 then request("install_update") end
+        end
+    elseif kind == "install_update" then
+        love.window.showMessageBox("Music Room update", reply.ok and reply.message or tostring(reply.error),
+            reply.ok and "info" or "error")
+    elseif kind == "recommend" then
         if tracks:accept(reply.id, reply.ok and reply.recommendations or nil,
                          not reply.ok or reply.done) then
             if suggestions_open then
@@ -434,7 +444,12 @@ function love.load()
     local source = love.filesystem.getSource()
     local started, connection = pcall(music_backend.new, os.getenv("MUSIC_PYTHON") or "python3",
                                       source .. "/music_call_just_yt_dlp.py")
-    if started then backend = connection else player_message = tostring(connection) end
+    if started then
+        backend = connection
+        request("check_updates")
+    else
+        player_message = tostring(connection)
+    end
 end
 
 function love.update(dt)

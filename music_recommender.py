@@ -128,14 +128,14 @@ def track_info(row):
             "studio_filter_version": 1, "video_type": kind, "url": f"https://www.youtube.com/watch?v={video_id}"}
 
 
-def song_title_key(track):
+def song_title_keys(track):
     title = track["title"].casefold()
-    title = re.sub(r"[\[(]\s*(?:official (?:music )?(?:video|audio)|lyric video|lyrics|audio|hd)\s*[\])]", "", title)
-    title = re.sub(r"\s*(?:[|–—-]\s*)?(?:official (?:music )?(?:video|audio)|lyric video|lyrics)$", "", title).strip()
-    artist, separator, name = title.partition(" - ")
-    if separator and "".join(c for c in artist if c.isalnum()) in artist_keys(track):
-        title = name
-    return "".join(c for c in title if c.isalnum())
+    labels = r"official\s+(?:(?:music|lyric)\s+)?(?:video|audio)|lyric\s+video|lyrics|audio|hd|4k"
+    title = re.sub(rf"[\[(]\s*(?:{labels})\s*[\])]", "", title)
+    title = re.sub(rf"\s*(?:[|–—-]\s*)?(?:{labels})\s*$", "", title).strip()
+    parts = re.split(r"\s+[-–—|]\s+", title, maxsplit=1)
+    return {key for part in (title, parts[-1])
+            if (key := "".join(c for c in part if c.isalnum()))}
 
 
 def identity(track):
@@ -373,12 +373,12 @@ def personalized(seed, queue, listener, excluded=(), remembered=()):
             pool.setdefault(key, (song, None))
     seen = set(excluded) | set(listener.context.get("recent", [])) | {seed["video_id"]}
     songs = {identity(seed)}
-    current_title = song_title_key(seed)
+    current_titles = song_title_keys(seed)
     ranked = []
     anchor, focus_query, seed_language = recommendation_focus(seed, listener)
     seed_profile = track_profile(anchor)
     for song, i in pool.values():
-        if (song["video_id"] in seen or (current_title and song_title_key(song) == current_title)
+        if (song["video_id"] in seen or current_titles.intersection(song_title_keys(song))
                 or not studio_candidate(song["title"], song.get("video_type"))
                 or not language_compatible(seed_language, song)):
             continue

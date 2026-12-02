@@ -126,7 +126,7 @@ class RecommendationsTest(unittest.TestCase):
         self.assertEqual(len(listener.search_history()), 10)
         self.assertEqual(listener.search_history()[:2], ["latest", "acoustic"])
         source = resolve_seed(None, A, "My Song", "Singer")
-        duplicate = track_info(video(B, "Singer - My Song (Official Music Video)", "SingerVEVO"))
+        duplicate = track_info(video(B, "Singer — My Song (Official Lyric Video)", "Different upload channel"))
         acoustic = track_info(video(C, "Acoustic", "Artist"))
         other = track_info(video(D, "Other", "Artist"))
         rows = personalized(source, [duplicate, other, acoustic], listener)

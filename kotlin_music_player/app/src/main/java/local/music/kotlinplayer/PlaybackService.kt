@@ -59,11 +59,14 @@ class PlaybackService : MediaSessionService() {
     private val autoplay = Runnable {
         waitingForAutoplay = false
         if (!closed && finished) {
-            suggestions.removeFirstOrNull()?.let { startTrack(it, userInitiated = false) }
+            suggestions.firstOrNull(::differentFromCurrent)?.let { startTrack(it, userInitiated = false) }
         }
     }
-    val nextSong: Song? get() = manualQueue.firstOrNull() ?: suggestions.firstOrNull()
-    fun suggestedSongs(): List<Song> = suggestions.toList()
+    val nextSong: Song? get() = manualQueue.firstOrNull(::differentFromCurrent) ?: suggestions.firstOrNull(::differentFromCurrent)
+
+    private fun differentFromCurrent(candidate: Song): Boolean =
+        song?.let { !recommendations.isSameSong(it, candidate) } ?: true
+    fun suggestedSongs(): List<Song> = suggestions.filter(::differentFromCurrent).distinctBy { it.videoId }
     internal var searchRecommendations: (String, MusicSearch.Job) -> List<Song> = MusicSearch::searchSuggestions
     internal var relatedVideos: (String, MusicSearch.Job) -> List<Song> = MusicSearch::related
     internal var resolveStream: (Song, MusicSearch.Job) -> SongStream = MusicSearch::resolve
@@ -172,6 +175,7 @@ class PlaybackService : MediaSessionService() {
 
     private fun advance() {
         if (closed || !finished) return
+        while (manualQueue.firstOrNull()?.let { !differentFromCurrent(it) } == true) manualQueue.removeFirst()
         val queued = manualQueue.removeFirstOrNull()
         if (queued != null) {
             startTrack(queued, userInitiated = false, learn = true)

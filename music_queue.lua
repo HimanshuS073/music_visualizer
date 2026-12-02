@@ -19,8 +19,11 @@ function Queue:accept(id, songs, done)
     self.waiting = not done
     if songs then
         self.suggestions = {}
+        local seen = {}
         for _, song in ipairs(songs) do
-            if not self.dismissed[song.video_id] then
+            if (not self.current or song.video_id ~= self.current.video_id)
+               and not self.dismissed[song.video_id] and not seen[song.video_id] then
+                seen[song.video_id] = true
                 table.insert(self.suggestions, song)
             end
         end
@@ -29,7 +32,10 @@ function Queue:accept(id, songs, done)
 end
 
 function Queue:next()
-    return self.manual[1] or self.suggestions[1]
+    for _, song in ipairs(self.manual) do
+        if not self.current or song.video_id ~= self.current.video_id then return song end
+    end
+    return self.suggestions[1]
 end
 
 function Queue:skip_suggestion()
@@ -40,7 +46,10 @@ end
 
 function Queue:advance(autoplay)
     if not self.ended then return end
-    if #self.manual > 0 then return table.remove(self.manual, 1) end
+    while #self.manual > 0 do
+        local song = table.remove(self.manual, 1)
+        if not self.current or song.video_id ~= self.current.video_id then return song end
+    end
     if autoplay and #self.suggestions > 0 then
         return table.remove(self.suggestions, 1), self.current
     end

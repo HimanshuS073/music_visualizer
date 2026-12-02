@@ -23,8 +23,9 @@ DEPENDENCIES = {
 }
 
 
-def refresh_app(root, packages, site_packages):
+def refresh_app(root, packages, site_packages, version):
     app = root / "app"
+    (app / "desktop-version.txt").write_text(version + "\n")
     for name in APP_FILES:
         shutil.copy2(ROOT / name, app / name)
     for path in (ROOT / "python_code_music").glob("*.py"):
@@ -41,11 +42,11 @@ def refresh_app(root, packages, site_packages):
             raise ValueError(f"Missing dependency in supplied site-packages: {name}")
 
 
-def linux(source, target, staging, packages):
+def linux(source, target, staging, packages, version):
     root = staging / "linux"
     subprocess.run([str(source), "--extract", str(root)], check=True)
     site_packages = next((root / "runtime/lib").glob("python*/site-packages"))
-    refresh_app(root, packages, site_packages)
+    refresh_app(root, packages, site_packages, version)
     launcher = root / "AppRun"
     launcher.write_text(launcher.read_text().replace("import yt_dlp, yt_dlp_ejs,", "import ytmusicapi, yt_dlp, yt_dlp_ejs,")
                         .replace("Bundled Python and yt-dlp", "Bundled Python, yt-dlp and recommender"))
@@ -61,13 +62,14 @@ def linux(source, target, staging, packages):
     with payload.open("rb") as data:
         digest = hashlib.file_digest(data, "sha256").hexdigest()
     header = re.sub(rb"(?<=printf ')[0-9a-f]{64}", digest.encode(), first)
+    header = header.replace(b'"$work/player/AppRun" "$@"', b'MUSIC_ROOM_EXECUTABLE="$self" "$work/player/AppRun" "$@"')
     with target.open("wb") as out, payload.open("rb") as data:
         out.write(header)
         shutil.copyfileobj(data, out)
     target.chmod(0o755)
 
 
-def windows(source, target, staging, packages):
+def windows(source, target, staging, packages, version):
     root = staging / "windows"
     with source.open("rb") as f:
         f.seek(-16, 2)
@@ -78,7 +80,7 @@ def windows(source, target, staging, packages):
         header = f.read(offset)
     with ZipFile(source) as archive:
         archive.extractall(root)
-    refresh_app(root, packages, root / "runtime/python/Lib/site-packages")
+    refresh_app(root, packages, root / "runtime/python/Lib/site-packages", version)
     payload = staging / "windows.zip"
     with ZipFile(payload, "w", compression=ZIP_STORED, allowZip64=False) as archive:
         for path in sorted(root.rglob("*")):
@@ -96,9 +98,12 @@ if __name__ == "__main__":
     parser.add_argument("base", type=lambda value: Path(value).resolve())
     parser.add_argument("output", type=Path)
     parser.add_argument("site_packages", type=Path, help="Site-packages containing ytmusicapi and its dependencies")
+    parser.add_argument("--version", default="0.2.7")
     args = parser.parse_args()
+    if not re.fullmatch(r"\d+\.\d+\.\d+", args.version):
+        parser.error("Use a desktop version such as 0.2.7.")
     if args.base == args.output.resolve():
         parser.error("Choose a different output path so the base can be recovered.")
     with tempfile.TemporaryDirectory(prefix="music-refresh-") as directory:
         builder = {"linux": linux, "windows": windows}[args.platform]
-        builder(args.base, args.output, Path(directory), args.site_packages)
+        builder(args.base, args.output, Path(directory), args.site_packages, args.version)

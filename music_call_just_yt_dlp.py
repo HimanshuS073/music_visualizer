@@ -32,6 +32,7 @@ from python_code_music import (
 )
 from python_code_music.playback import exit_on_signal
 from python_code_music.recommendations import RecommendationTask
+from python_code_music.updates import DesktopUpdates
 from music_recommender import resolve_seed
 
 
@@ -560,6 +561,7 @@ def run_api():
     images = ImageTask()
     previews = ImageTask()
     recommendations = RecommendationTask()
+    updates = DesktopUpdates()
     results = []
     pending_search = None
     pending_image = None
@@ -582,6 +584,10 @@ def run_api():
         for signum in dict.fromkeys((signal.SIGTERM, getattr(signal, "SIGHUP", signal.SIGTERM))):
             handlers[signum] = signal.signal(signum, exit_on_signal)
         while True:
+            update_result = updates.poll()
+            if update_result is not None:
+                completed_request, payload, error = update_result
+                reply(completed_request, payload, error=error)
             for completed_request, payload, error in recommendations.poll():
                 reply(completed_request, payload, error=error)
             preview_result = previews.get_result()
@@ -649,6 +655,8 @@ def run_api():
                         results = []
                         search.start(query.strip())
                         pending_search = request
+                    elif request.get("command") in ("check_updates", "install_update"):
+                        updates.start(request, install=request["command"] == "install_update")
                     elif request.get("command") == "recommend":
                         if request.get("video_id"):
                             selected_song(request, [])

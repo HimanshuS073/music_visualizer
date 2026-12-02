@@ -7,12 +7,13 @@ local d = {video_id="DDDDDDDDDDD"}
 
 queue:start(a)
 queue.request = 1
-assert(queue:accept(1, {b}, false))
+assert(queue:accept(1, {a, b, b}, false))
+assert(#queue.suggestions == 1 and queue.suggestions[1] == b)
 assert(queue:skip_suggestion() == b)
 assert(queue:skip_suggestion() == nil)
 assert(queue:accept(1, {b, d}, true))
 assert(queue:next() == d)
-queue.manual = {c}
+queue.manual = {a, c}
 queue.ended = true
 assert(queue:next() == c)
 assert(queue:advance(true) == c)

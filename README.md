@@ -133,15 +133,15 @@ without the visualizer; press F5 after fixing the audio connection.
 
 ## Packaged versions
 
-Get the Linux and Windows installers from the [desktop release](https://github.com/HimanshuS073/music_visualizer/releases/tag/v0.2.6).
-The [Android release](https://github.com/HimanshuS073/music_visualizer/releases/tag/android-v1.19) includes the Music Room APK.
+Get the Linux and Windows installers from the [desktop release](https://github.com/HimanshuS073/music_visualizer/releases/tag/v0.2.7).
+The [Android release](https://github.com/HimanshuS073/music_visualizer/releases/tag/android-v1.20) includes the Music Room APK.
 If you build locally, look for these files:
 
 | Platform | Local file | Requirements |
 | --- | --- | --- |
 | Linux | `dist/music-player-linux-recommendations.run` | x86-64 Linux with graphics and PipeWire/PulseAudio |
 | Windows | `dist/music-player-windows-recommendations.exe` | Windows 10/11, 64-bit |
-| Android | `kotlin_music_player/releases/music-room-v20.apk` | Android 8.0 or newer |
+| Android | `kotlin_music_player/releases/music-room-v21.apk` | Android 8.0 or newer |
 
 These builds include their app dependencies. You still need internet access,
 working graphics drivers, and an audio output. Linux also uses your existing
@@ -191,7 +191,7 @@ Windows hardware.
 
 ### Android — Music Room
 
-Download [Music Room 1.19](https://github.com/HimanshuS073/music_visualizer/releases/tag/android-v1.19)
+Download [Music Room 1.20](https://github.com/HimanshuS073/music_visualizer/releases/tag/android-v1.20)
 or use **Settings → Check updates** in the installed app.
 
 Long-press a search result to queue it. Tap **Suggestions** to open the full ranked list. When a track ends, the player checks
@@ -349,3 +349,11 @@ release-specific license work still need to be restored or completed.
 
 These licenses cover software. They don't grant rights to YouTube music, video,
 or artwork, and they don't guarantee Play Store approval or protection from disputes.
+
+### App updates
+
+Portable desktop builds starting with 0.2.7 check GitHub at launch and ask
+before downloading an update. Linux replaces the portable file after checking
+its size and SHA-256. On Windows, the update creates a **Music Room** Start
+menu shortcut to the new copy. Use that shortcut for subsequent launches.
+Android also checks at launch. Android asks you to confirm the APK installation.

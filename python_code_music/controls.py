@@ -40,6 +40,7 @@ def get_status(player):
     status = {
         "running": running,
         "ended": process is not None and exit_code == 0 and not player["cancelled"].is_set(),
+        "failed": exit_code not in (None, 0) and not player["cancelled"].is_set(),
         "ready": False,
         "song": player["song"],
         "error": player["error"],

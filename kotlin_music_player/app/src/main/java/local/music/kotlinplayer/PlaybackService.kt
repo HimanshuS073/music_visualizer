@@ -18,6 +18,7 @@ import androidx.media3.common.audio.AudioProcessor
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.datasource.DefaultHttpDataSource
+import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.audio.AudioSink
@@ -51,6 +52,8 @@ class PlaybackService : MediaSessionService() {
     private var radioTask: Future<*>? = null
     private val manualQueue = ArrayDeque<Song>()
     private val suggestions = ArrayDeque<Song>()
+    private var remainingSuggestions = emptyList<Song>()
+    private var playingSuggestion = false
     private var finished = false
     private var recordedPlay = false
     private var learnCurrent = false
@@ -59,9 +62,10 @@ class PlaybackService : MediaSessionService() {
     private val autoplay = Runnable {
         waitingForAutoplay = false
         if (!closed && finished) {
-            suggestions.firstOrNull(::differentFromCurrent)?.let { startTrack(it, userInitiated = false) }
+            playSuggestion()
         }
     }
+
     val nextSong: Song? get() = manualQueue.firstOrNull(::differentFromCurrent) ?: suggestions.firstOrNull(::differentFromCurrent)
 
     private fun differentFromCurrent(candidate: Song): Boolean =
@@ -99,7 +103,9 @@ class PlaybackService : MediaSessionService() {
                 DefaultAudioSink.Builder(context).setAudioProcessors(
                     arrayOf<AudioProcessor>(TeeAudioProcessor(samples))).build()
         }
-        player = ExoPlayer.Builder(this, renderers).setSeekBackIncrementMs(10000)
+        val buffer = DefaultLoadControl.Builder()
+            .setBufferDurationsMs(5000, 10000, 750, 1500).build()
+        player = ExoPlayer.Builder(this, renderers).setLoadControl(buffer).setSeekBackIncrementMs(10000)
             .setSeekForwardIncrementMs(10000).build()
         player.setAudioAttributes(AudioAttributes.Builder().setUsage(C.USAGE_MEDIA)
             .setContentType(C.AUDIO_CONTENT_TYPE_MUSIC).build(), true)
@@ -122,8 +128,10 @@ class PlaybackService : MediaSessionService() {
                 }
             }
             override fun onPlayerError(error: PlaybackException) {
-                desiredPlaying = false
-                errorMessage = "Playback failed. Select the song again to refresh its stream."
+                val failedVersion = version
+                ui.post {
+                    if (failedVersion == version) trackFailed("Playback failed. Select the song again to refresh its stream.")
+                }
             }
         })
         setMediaNotificationProvider(DefaultMediaNotificationProvider.Builder(this)
@@ -173,21 +181,43 @@ class PlaybackService : MediaSessionService() {
         ui.post { if (version == endedVersion) advance() }
     }
 
-    private fun advance() {
+    private fun advance(immediate: Boolean = false) {
         if (closed || !finished) return
         while (manualQueue.firstOrNull()?.let { !differentFromCurrent(it) } == true) manualQueue.removeFirst()
         val queued = manualQueue.removeFirstOrNull()
         if (queued != null) {
             startTrack(queued, userInitiated = false, learn = true)
-        } else if (suggestions.isNotEmpty() && !waitingForAutoplay) {
+        } else if (immediate) {
+            playSuggestion()
+        } else if (!waitingForAutoplay && suggestedSongs().isNotEmpty()) {
             waitingForAutoplay = true
             ui.postDelayed(autoplay, 5000L)
         }
     }
 
-    private fun cancelAutoplay() {
-        ui.removeCallbacks(autoplay)
-        waitingForAutoplay = false
+    private fun playSuggestion() {
+        val eligible = suggestedSongs()
+        val next = eligible.firstOrNull() ?: return
+        remainingSuggestions = eligible.drop(1)
+        startTrack(next, userInitiated = false, suggested = true)
+    }
+
+    private fun trackFailed(message: String) {
+        if (closed) return
+        loading = false
+        preparationLock.release()
+        desiredPlaying = false
+        errorMessage = message
+        if (playingSuggestion && !finished) {
+            finished = true
+            cancelDiscovery()
+            suggestions.addAll(remainingSuggestions.filter(::differentFromCurrent))
+            remainingSuggestions = emptyList()
+            advance(immediate = true)
+            if (loading) return
+        }
+        stopForeground(STOP_FOREGROUND_REMOVE)
+        stopSelf()
     }
 
     fun updateRecommendationSearch(query: String) {
@@ -257,6 +287,11 @@ class PlaybackService : MediaSessionService() {
         }
     }
 
+    private fun cancelAutoplay() {
+        ui.removeCallbacks(autoplay)
+        waitingForAutoplay = false
+    }
+
     private fun cancelDiscovery() {
         cancelAutoplay()
         radioJob.cancel()
@@ -264,10 +299,13 @@ class PlaybackService : MediaSessionService() {
         suggestions.clear()
     }
 
-    private fun startTrack(selected: Song, userInitiated: Boolean = true, learn: Boolean = userInitiated) {
+    private fun startTrack(selected: Song, userInitiated: Boolean = true, learn: Boolean = userInitiated,
+                           suggested: Boolean = false) {
         if (closed) return
         val request = ++version
         finished = false
+        playingSuggestion = suggested
+        if (!suggested) remainingSuggestions = emptyList()
         cancelDiscovery()
         radioJob = MusicSearch.Job()
         recordedPlay = false
@@ -302,6 +340,7 @@ class PlaybackService : MediaSessionService() {
                         val item = MediaItem.Builder().setMediaId(selected.url).setUri(stream.audio)
                             .setMediaMetadata(metadata).build()
                         val http = DefaultHttpDataSource.Factory().setUserAgent("Mozilla/5.0")
+                            .setConnectTimeoutMs(10000).setReadTimeoutMs(10000)
                         val factory = DefaultMediaSourceFactory(DefaultDataSource.Factory(this, http))
                         val audio = factory.createMediaSource(item)
                         val source = if (stream.video.isBlank()) audio else MergingMediaSource(audio,
@@ -317,12 +356,7 @@ class PlaybackService : MediaSessionService() {
             } catch (error: Exception) {
                 ui.post {
                     if (!closed && request == version) {
-                        loading = false
-                        preparationLock.release()
-                        desiredPlaying = false
-                        errorMessage = "Cannot load this song: ${error.message}"
-                        stopForeground(STOP_FOREGROUND_REMOVE)
-                        stopSelf()
+                        trackFailed("Cannot load this song: ${error.message}")
                     }
                 }
             }

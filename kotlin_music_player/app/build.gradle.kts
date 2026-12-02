@@ -10,8 +10,8 @@ android {
         applicationId = "local.music.kotlinplayer"
         minSdk = 26
         targetSdk = 36
-        versionCode = 21
-        versionName = "1.20"
+        versionCode = 26
+        versionName = "1.25"
     }
     val localSigningKey = rootProject.file(".signing/debug.keystore")
     if (localSigningKey.exists()) {

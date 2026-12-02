@@ -238,6 +238,15 @@ local function advance_queue()
     if song then start_song(song, source) end
 end
 
+local function playback_failed(message)
+    playback_running = false
+    player_message = message or "Playback failed"
+    if tracks.source and not tracks.ended then
+        tracks:fail()
+        advance_queue()
+    end
+end
+
 local function select_song(index, enqueue)
     local song = panel_results()[index]
     if not song then return end
@@ -336,7 +345,7 @@ local function receive(reply)
         if reply.ok then
             status_timer = .75
             refresh_recommendations()
-        else playback_running = false end
+        else playback_failed(reply.error) end
     elseif kind == "image" then
         if reply.id ~= latest_image then return end
         if not reply.ok then cover_message = "Cover unavailable: " .. tostring(reply.error); return end
@@ -385,6 +394,10 @@ local function receive(reply)
             request("recommend_played", {video_id=selected_song.video_id, title=selected_song.title,
                 artist=artist_of(selected_song), query=selected_song.search_query or "",
                 chosen=selected_song.learn == true})
+        end
+        if reply.failed then
+            playback_failed(reply.error)
+            return
         end
         if reply.error then player_message = reply.error
         elseif reply.ready then player_message = paused and "Paused" or "Playing"

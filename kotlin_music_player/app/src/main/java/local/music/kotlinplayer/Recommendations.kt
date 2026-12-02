@@ -70,6 +70,7 @@ internal class Recommendations(private val preferences: SharedPreferences? = nul
     private val remix = Regex("""\b(?:re[\s-]?mix(?:ed|es)?|mash[\s-]?up|sped[\s-]?up|slowed|nightcore|bootleg|reverb)\b""", RegexOption.IGNORE_CASE)
     private val recent = ArrayDeque(preferences?.getString("recent_ids", "").orEmpty()
         .split(',').filter(videoIdPattern::matches).takeLast(20))
+    private val recentTitles = mutableMapOf<String, Set<String>>()
     var searchQuery = preferences?.getString("last_search", "").orEmpty()
         private set
 
@@ -110,7 +111,8 @@ internal class Recommendations(private val preferences: SharedPreferences? = nul
         song.videoId?.let {
             recent.remove(it)
             recent.addLast(it)
-            if (recent.size > 20) recent.removeFirst()
+            recentTitles[it] = titleKeys(song)
+            if (recent.size > 20) recentTitles.remove(recent.removeFirst())
         }
         val track = JSONArray(listOf(song.videoId, song.title, song.artist)).toString()
         preferences?.edit()?.apply {
@@ -162,8 +164,9 @@ internal class Recommendations(private val preferences: SharedPreferences? = nul
     private val transitions = mutableMapOf<String, LinkedHashMap<String, Pair<Song, Double>>>()
     private val artistWeights = mutableMapOf<String, Double>()
     private fun titleKeys(song: Song): Set<String> {
-        val labels = """official\s+(?:(?:music|lyric)\s+)?(?:video|audio)|lyric\s+video|lyrics|audio|hd|4k"""
+        val labels = """official\s+(?:(?:music|lyric)\s+)?(?:video|audio)|lyric\s+video|music\s+video|lyrics|audio|radio\s+edit|extended\s+(?:mix|version)|hd|4k"""
         val title = song.title.lowercase(Locale.ROOT)
+            .replace(Regex("""\s*[\[(]\s*amv\s*[\])].*$"""), "")
             .replace(Regex("""[\[(]\s*(?:$labels)\s*[\])]"""), "")
             .replace(Regex("""\s*(?:[|–—-]\s*)?(?:$labels)\s*$"""), "")
             .trim()
@@ -197,10 +200,21 @@ internal class Recommendations(private val preferences: SharedPreferences? = nul
         artistWeights[artist] = weight + 0.2 * (reward - weight)
     }
 
+    private fun matchesSearchedTitle(query: String, title: String): Boolean {
+        val word = Regex("""[\p{L}\p{N}]+""")
+        val searched = word.findAll(query.lowercase(Locale.ROOT)).map { it.value }.toList()
+        val candidate = word.findAll(title.lowercase(Locale.ROOT)).map { it.value }.toList()
+        if (searched.size == 1) return searched == candidate
+        return searched.size > 1 && candidate.windowed(searched.size).any { it == searched }
+    }
+
     fun rank(seed: Song, candidates: List<Song>, anchor: Song = seed): List<Song> {
         val priorChoices = transitions[seed.videoId].orEmpty()
         val language = focusLanguage(anchor)
+        val focusQuery = searchQuery.ifBlank { anchor.searchQuery }
         val seedProfile = anchor.profile()
+        val seenTitles = titleKeys(seed).toMutableSet()
+        recentTitles.values.forEach(seenTitles::addAll)
         val pool = linkedMapOf<String, Pair<Song, Double>>()
         for (song in candidates) {
             val id = song.videoId ?: continue
@@ -212,7 +226,7 @@ internal class Recommendations(private val preferences: SharedPreferences? = nul
             if (choice.second > 0 && eligible(choice.first) && matchesLanguage(language, choice.first)) pool.putIfAbsent(id, choice.first to 0.0)
         }
         return pool.filterKeys { it != seed.videoId && it !in recent }.values
-            .filter { (song, _) -> !isSameSong(seed, song) }
+            .filter { (song, _) -> !matchesSearchedTitle(focusQuery, song.title) }
             .sortedByDescending { (song, prior) ->
                 prior + 0.12 * tanh(artistWeights[identity(song).second] ?: 0.0) +
                     0.85 * tanh(priorChoices[song.videoId]?.second ?: 0.0) +
@@ -221,7 +235,9 @@ internal class Recommendations(private val preferences: SharedPreferences? = nul
                         .maxOrNull() ?: 0.0) +
                     (if (anchor.artistKey().isNotEmpty() && anchor.artistKey() == song.artistKey()) 0.25 else 0.0) +
                     (if (language != null && song.languageHint() == language) 0.40 else 0.0)
-            }.map { it.first }.filter { identity(it) != identity(seed) }
-            .distinctBy(::identity).take(SUGGESTION_COUNT)
+            }.map { it.first }.filter { song ->
+                val keys = titleKeys(song)
+                keys.none(seenTitles::contains).also { unique -> if (unique) seenTitles.addAll(keys) }
+            }.take(SUGGESTION_COUNT)
     }
 }

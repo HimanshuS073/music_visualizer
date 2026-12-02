@@ -218,11 +218,12 @@ Background playback follows [Android’s MediaSessionService guide](https://deve
 
 The playback controls show the next song and its artist. Long-press a search
 result to add it to the manual queue. The service checks that queue first when
-the current song ends, then uses its highest-ranked recommendation. Tap
+the current song ends, then waits five seconds before playing the first distinct suggestion. If that
+track fails, it tries the remaining suggestions in order. Playback buffers up to about ten seconds
+ahead. Tap
 **Suggestions** in the playback controls to see 20 ranked songs when available.
 If related videos fall short, Music Room searches for more studio videos in the
-background. Tap a song to play it. If the manual queue is empty, the first suggestion starts
-after five seconds once the current track has finished and suggestions are ready.
+background. Tap a song to play it. If there are no eligible tracks, playback waits for another result or a selection.
 
 NewPipe fetches related videos using the current YouTube video ID. Android
 uses the desktop fast scoring formula in Kotlin and filters related videos by

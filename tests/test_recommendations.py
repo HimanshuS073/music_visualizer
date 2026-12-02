@@ -115,6 +115,15 @@ class RecommendationsTest(unittest.TestCase):
         self.assertEqual(self.api.calls, [(A, True)])
         self.assertEqual([row[1]["video_id"] for row in rows], [B])
 
+    def test_searched_song_versions_are_not_suggested_during_another_track(self):
+        listener = Listener(self.path / "feedback.csv")
+        listener.searched("toca toca")
+        source = resolve_seed(None, A, "Another song", "Singer")
+        candidates = [track_info(video(B, "Fly Project - Toca Toca | Official Music Video", "Fly Project")),
+                      track_info(video(C, "Toca Toca (Radio Edit)", "Fly Project")),
+                      track_info(video(D, "Toca", "Jay Em"))]
+        self.assertEqual([row[1]["video_id"] for row in personalized(source, candidates, listener)], [D])
+
     def test_current_song_uploads_are_excluded_and_older_searches_rank(self):
         path = self.path / "feedback.csv"
         listener = Listener(path)
@@ -146,6 +155,30 @@ class RecommendationsTest(unittest.TestCase):
         rock = track_info(video(B, "Rock (English Song)", "Artist B"))
         rows = personalized(seed(A), [rock, track_info(SONGS[C]), dance], restored)
         self.assertEqual([row[1]["video_id"] for row in rows], [D, B])
+
+    def test_only_one_upload_per_suggestion_and_no_recent_song_reuploads(self):
+        path = self.path / "feedback.csv"
+        listener = Listener(path)
+        first = track_info(video(B, "Next Song", "Singer"))
+        duplicate = track_info(video(C, "Singer — Next Song (Official Video)", "Another channel"))
+        other = track_info(video(D, "Other Song", "Singer"))
+        rows = personalized(seed(A), [first, duplicate, other], listener)
+        self.assertEqual([row[1]["video_id"] for row in rows], [B, D])
+
+        listener.played(first)
+        listener.played(other)
+        rows = personalized(seed(A), [duplicate], Listener(path))
+        self.assertEqual(rows, [])
+
+    def test_playing_toca_toca_excludes_edits_without_search_history(self):
+        current = resolve_seed(None, A, "Fly Project - Toca Toca | Official Music Video", "Fly Project")
+        candidates = [
+            track_info(video(B, "Toca Toca [amv] -(Naruto Version) Anime |Official Music Video", "Animereb")),
+            track_info(video(C, "Toca Toca (Radio Edit)", "Fly Project")),
+            track_info(video(D, "Toca", "Jay Em")),
+        ]
+        rows = personalized(current, candidates, Listener(self.path / "feedback.csv"))
+        self.assertEqual([row[1]["video_id"] for row in rows], [D])
 
     def test_saved_play_profiles_rank_unlabeled_matches(self):
         listener = Listener(self.path / "feedback.csv")

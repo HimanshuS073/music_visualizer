@@ -129,13 +129,23 @@ def track_info(row):
 
 
 def song_title_keys(track):
-    title = track["title"].casefold()
-    labels = r"official\s+(?:(?:music|lyric)\s+)?(?:video|audio)|lyric\s+video|lyrics|audio|hd|4k"
+    title = re.sub(r"\s*[\[(]\s*amv\s*[\])].*$", "", track["title"].casefold())
+    labels = r"official\s+(?:(?:music|lyric)\s+)?(?:video|audio)|lyric\s+video|music\s+video|lyrics|audio|radio\s+edit|extended\s+(?:mix|version)|hd|4k"
     title = re.sub(rf"[\[(]\s*(?:{labels})\s*[\])]", "", title)
     title = re.sub(rf"\s*(?:[|–—-]\s*)?(?:{labels})\s*$", "", title).strip()
     parts = re.split(r"\s+[-–—|]\s+", title, maxsplit=1)
     return {key for part in (title, parts[-1])
             if (key := "".join(c for c in part if c.isalnum()))}
+
+
+def matches_searched_title(query, title):
+    words = re.findall(r"[^\W_]+", query.casefold())
+    candidate = re.findall(r"[^\W_]+", title.casefold())
+    if len(words) == 1:
+        return words == candidate
+    return len(words) > 1 and any(
+        candidate[i:i + len(words)] == words for i in range(len(candidate) - len(words) + 1)
+    )
 
 
 def identity(track):
@@ -287,6 +297,9 @@ class Listener:
         self.context["last_played"] = track
         recent = [key for key in self.context.get("recent", []) if key != track["video_id"]]
         self.context["recent"] = (recent + [track["video_id"]])[-20:]
+        titles = self.context.get("recent_titles", {})
+        titles[track["video_id"]] = sorted(song_title_keys(track))
+        self.context["recent_titles"] = {key: titles[key] for key in self.context["recent"] if key in titles}
         if chosen:
             self.context["last_chosen"] = track
             self.observe(track)
@@ -372,13 +385,17 @@ def personalized(seed, queue, listener, excluded=(), remembered=()):
         if net > 0 and song.get("studio_filter_version") == 1:
             pool.setdefault(key, (song, None))
     seen = set(excluded) | set(listener.context.get("recent", [])) | {seed["video_id"]}
-    songs = {identity(seed)}
-    current_titles = song_title_keys(seed)
+    titles = song_title_keys(seed)
+    for keys in listener.context.get("recent_titles", {}).values():
+        titles.update(keys)
+    if last_played := listener.context.get("last_played"):
+        titles.update(song_title_keys(last_played))
     ranked = []
     anchor, focus_query, seed_language = recommendation_focus(seed, listener)
     seed_profile = track_profile(anchor)
     for song, i in pool.values():
-        if (song["video_id"] in seen or current_titles.intersection(song_title_keys(song))
+        if (song["video_id"] in seen or titles.intersection(song_title_keys(song))
+                or matches_searched_title(focus_query, song["title"])
                 or not studio_candidate(song["title"], song.get("video_type"))
                 or not language_compatible(seed_language, song)):
             continue
@@ -400,9 +417,9 @@ def personalized(seed, queue, listener, excluded=(), remembered=()):
     ranked.sort(key=lambda row: row[0], reverse=True)
     unique = []
     for row in ranked:
-        key = identity(row[1])
-        if key not in songs:
-            songs.add(key)
+        keys = song_title_keys(row[1])
+        if titles.isdisjoint(keys):
+            titles.update(keys)
             unique.append(row)
     return unique[:20]
 

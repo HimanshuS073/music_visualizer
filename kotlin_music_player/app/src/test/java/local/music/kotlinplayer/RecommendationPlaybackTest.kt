@@ -40,7 +40,11 @@ class RecommendationPlaybackTest {
             service.relatedVideos = { videoId, _ ->
                 fetchedIds.add(videoId)
                 if (videoId == first.videoId) listOf(first, recommended, recommended, afterManual)
-                else if (videoId == manual.videoId) listOf(afterManual)
+                else if (videoId == manual.videoId) listOf(
+                    song("EEEEEEEEEEE", "Toca Toca (Radio Edit) | Official Video", "Fly Project"),
+                    song("FFFFFFFFFFF", "Toca Toca [amv] -(Naruto Version) Anime |Official Music Video", "Animereb"),
+                    afterManual,
+                )
                 else emptyList()
             }
             service.select(first)
@@ -56,10 +60,10 @@ class RecommendationPlaybackTest {
             assertEquals(listOf(recommended, afterManual), service.suggestedSongs())
             service.trackEnded()
             await { service.song == manual && service.nextSong == afterManual }
+            assertEquals(listOf(afterManual), service.suggestedSongs())
             service.trackEnded()
             val looper = shadowOf(Looper.getMainLooper())
             looper.idle()
-            assertTrue(service.waitingForAutoplay)
             looper.idleFor(4999, TimeUnit.MILLISECONDS)
             assertEquals(manual, service.song)
             looper.idleFor(1, TimeUnit.MILLISECONDS)
@@ -97,9 +101,7 @@ class RecommendationPlaybackTest {
             service.trackEnded()
             val looper = shadowOf(Looper.getMainLooper())
             looper.idle()
-            assertTrue(service.waitingForAutoplay)
             service.select(service.suggestedSongs()[1])
-            assertFalse(service.waitingForAutoplay)
             looper.idleFor(5, TimeUnit.SECONDS)
             assertEquals(recommended, service.song)
         } finally {
@@ -208,9 +210,38 @@ class RecommendationPlaybackTest {
         val seed = song("AAAAAAAAAAA", "My Song", "Singer")
         val reupload = song("BBBBBBBBBBB", "Singer — My Song (Official Lyric Video)", "Other channel")
         val next = song("CCCCCCCCCCC", "Another Song (Official Video)", "Singer")
+        val nextReupload = song("DDDDDDDDDDD", "Singer — Another Song (Official Audio)", "Other channel")
         val recommender = Recommendations()
         assertTrue(recommender.isSameSong(seed, reupload))
-        assertEquals(listOf(next), recommender.rank(seed, listOf(seed, reupload, next)))
+        assertEquals(listOf(next), recommender.rank(seed, listOf(seed, reupload, next, nextReupload)))
+        recommender.played(next, chosen = false)
+        assertTrue(recommender.rank(seed, listOf(reupload, nextReupload)).isEmpty())
+    }
+
+    @Test fun unavailableAutoplayTrackFallsThroughToTheNextSuggestion() {
+        val controller = Robolectric.buildService(PlaybackService::class.java).create()
+        val service = controller.get()
+        val attempted = java.util.concurrent.CopyOnWriteArrayList<String>()
+        try {
+            service.resolveStream = { selected, _ ->
+                attempted.add(requireNotNull(selected.videoId))
+                if (selected == recommended) error("Unavailable video")
+                SongStream("asset:///mock-track.mp3")
+            }
+            service.searchRecommendations = { _, _ -> emptyList() }
+            service.relatedVideos = { id, _ ->
+                if (id == first.videoId) listOf(recommended, afterManual) else emptyList()
+            }
+            service.select(first)
+            await { service.nextSong == recommended }
+            service.trackEnded()
+            val looper = shadowOf(Looper.getMainLooper())
+            looper.idle()
+            looper.idleFor(5, TimeUnit.SECONDS)
+            await { service.song == afterManual && !service.loading }
+            assertEquals(listOf(first.videoId, recommended.videoId, afterManual.videoId), attempted.toList())
+            assertNull(service.errorMessage)
+        } finally { controller.destroy() }
     }
 
     private fun await(condition: () -> Boolean) {

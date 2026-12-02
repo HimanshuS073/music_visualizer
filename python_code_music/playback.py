@@ -187,10 +187,12 @@ def play_song(player, song, audio_output=None, video_colors=False, video_color_f
                 script.write(f"#!{sys.executable}\nfrom yt_dlp import main\nmain()\n")
             os.chmod(extractor, 0o700)
         command = ["mpv", "--no-config", "--no-video", "--no-terminal",
-             "--input-terminal=no", "--ytdl=yes", "--ytdl-format=bestaudio/best",
+             "--input-terminal=no", "--cache=yes", "--cache-secs=10",
+             "--demuxer-readahead-secs=10", "--cache-pause-initial=no", "--network-timeout=10",
+             "--ytdl=yes", "--ytdl-format=bestaudio/best",
              f"--script-opts=ytdl_hook-ytdl_path={extractor}",
              f"--input-ipc-server={player['socket_path']}", f"--log-file={log_path}",
-             "--ytdl-raw-options=socket-timeout=15,retries=2,force-ipv4=,check-formats=",
+             "--ytdl-raw-options=socket-timeout=5,retries=1,force-ipv4=,check-formats=",
              f"https://www.youtube.com/watch?v={song['id']}"]
         if audio_output:
             command.insert(1, f"--ao={audio_output}")

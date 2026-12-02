@@ -90,8 +90,10 @@ playing. **Delete** skips a recommendation that's already playing. A search
 that you don't select and a song started by autoplay don't train the listener.
 
 The `recommendations` section in `config.lua` controls discovery, autoplay, and
-optional KNN refinement. The manual queue plays first even with recommendation
-autoplay off. History and the radio cache are stored locally in
+optional KNN refinement. Recommendation autoplay is on by default. Manually queued tracks play first,
+and autoplay skips the current track and obvious reuploads. If an autoplay track fails,
+the player tries the remaining suggestions in order. Audio starts as soon as mpv has
+enough data and buffers about ten seconds ahead. History and the radio cache are stored locally in
 `data/next_song_bandit/`. Set `MUSIC_RECOMMENDER_DATA` to use a different folder.
 The standalone `python music_recommender.py --help` interface is still available.
 
